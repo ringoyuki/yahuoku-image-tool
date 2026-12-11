@@ -562,6 +562,15 @@
       background:var(--accent); border-color:var(--accent);
       color:#fff; font-weight:700;
     }
+    .image-detail { padding:8px; font-size:0.72rem; line-height:1.5; overflow-wrap:anywhere; min-height:68px; }
+    .image-summary { margin:12px 0; color:var(--muted); font-size:0.82rem; line-height:1.7; }
+    #workNotice { color:var(--yellow); white-space:pre-wrap; }
+    #urlImages { min-height:100px; }
+    button:disabled { cursor:not-allowed; opacity:0.5; }
+    #dropzone[aria-disabled="true"] { opacity:0.5; cursor:wait; }
+    .preview-item { height:auto; aspect-ratio:auto; }
+    .preview-item img { height:130px; object-fit:contain; }
+    .status-badge { position:static; display:table; transform:none; margin:5px auto; white-space:normal; text-align:center; }
   </style>
 </head>
 <body>
@@ -572,7 +581,7 @@
 
     <h1>📸 ヤフオク 追加画像ツール</h1>
     <p class="subtitle">
-      画像を説明文用HTMLにワンクリックで変換
+      画像を説明文用HTMLに変換 · 2026.12.11
     </p>
   </div>
 
@@ -638,9 +647,10 @@
 
         <div style="background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:12px; margin-top:12px;">
           <div style="font-size:0.78rem; font-weight:700; color:var(--muted); margin-bottom:6px;">📌 バナー画像を固定化（imgbbに保存）</div>
-          <div style="display:flex; gap:8px; align-items:center;">
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
             <input type="file" id="bannerFileInput" accept="image/*" style="display:none;">
             <button class="api-key-save" id="bannerFixBtn" style="font-size:0.8rem; padding:6px 12px;">📌 画像を選んで固定化</button>
+            <button class="api-key-save" id="bannerChooseOtherBtn" style="font-size:0.8rem; padding:6px 12px;" hidden>別の画像を選ぶ</button>
             <span id="bannerFixStatus" style="font-size:0.78rem; color:var(--muted);"></span>
           </div>
         </div>
@@ -774,9 +784,20 @@
     <input type="file" id="fileInput" multiple accept="image/*">
   </div>
 
+  <div class="desc-section">
+    <div class="desc-header"><span>🔗 保存済み画像のHTTPS URLを使う</span></div>
+    <div class="image-summary">ご自身が公開・管理している画像の直リンクを1行に1件入力してください。ImgBBへの再アップロードやAPIキー送信は行いません。選択画像と合わせて7枚までです。</div>
+    <textarea id="urlImages" class="desc-textarea" placeholder="https://画像の保存先/写真.jpg" spellcheck="false"></textarea>
+    <button class="btn btn-secondary" id="addUrlsBtn">URLを画像一覧に追加</button>
+  </div>
+  <div id="workNotice" class="image-summary" role="status" aria-live="polite"></div>
+  <div class="image-summary">画像は無変換で保存します（1枚32 MBまで）。送信後にこの端末で読み込みを確認しますが、外部保存先の遅延・表示失敗は再発する場合があります。</div>
+
   <!-- 説明文のみHTML生成ボタン -->
   <div style="text-align:center; margin:-8px 0 8px;">
-    <button class="btn btn-secondary" id="descOnlyBtn" style="font-size:0.85rem; padding:10px 24px;">📝 画像なしでHTMLを生成（説明文・バナーのみ）</button>
+    <button class="btn btn-secondary" id="descOnlyBtn" style="font-size:0.85rem; padding:10px 24px;">📝 画像なしでHTMLを生成（説明文と文字リンクのみ）</button>
+    <button class="btn btn-secondary" id="descBannerBtn" style="font-size:0.85rem; padding:10px 24px; margin-top:8px;">📝 商品写真なしでHTMLを生成（説明文・設定済みバナー）</button>
+    <div class="image-summary">設定済みバナー付きの生成は、商品写真を選択していないときだけ使えます。</div>
   </div>
 
   <!-- プレビュー -->
@@ -786,9 +807,11 @@
       <span style="font-size:0.75rem; color:var(--muted);">左から①②③④の順に表示 &nbsp;&#x2194;&nbsp; ドラッグして並び替え可</span>
     </div>
     <div id="preview-grid"></div>
+    <div id="imageSummary" class="image-summary" role="status" aria-live="polite"></div>
 
     <div class="btn-row">
       <button class="btn btn-primary" id="uploadBtn">⬆️ アップロードして HTML 生成</button>
+      <button class="btn btn-secondary" id="retryBtn" disabled>未確認・失敗分だけ再試行</button>
       <button class="btn btn-secondary" id="clearBtn">🗑️ クリア</button>
     </div>
   </div>
@@ -804,9 +827,9 @@
   <!-- 結果 -->
   <div id="result-section">
     <div class="result-card">
-      <h2>✅ 完成！ このHTMLをヤフオクの説明文に貼り付けてください</h2>
+      <h2 id="resultTitle">HTMLを生成しました</h2>
       <textarea id="html-output" readonly></textarea>
-      <button class="copy-btn" id="copyBtn">📋 HTMLをコピーする</button>
+      <button class="copy-btn" id="copyBtn" disabled>📋 HTMLをコピーする</button>
     </div>
   </div>
 
@@ -821,8 +844,8 @@
       <li>必ず <strong>「▶ 商品画面プレビューで確認する」</strong> をクリックして画像が正しく表示されているか確認してください</li>
     </ol>
     <div class="note">
-      ※ 画像は imgbb.com に保存されます。<br>
-      ※ ヤフオクのHTML説明欄に表示できる外部画像は最大7枚までの場合があります。
+      ※ ファイル選択からの画像は imgbb.com に保存されます。URL入力では保存先を変更しません。<br>
+      ※ このツールでは追加画像を7枚までに制限しています。生成後はヤフオクの商品画面でも確認してください。
     </div>
   </div>
 
@@ -843,12 +866,72 @@
   const htmlOutput  = document.getElementById('html-output');
   const copyBtn     = document.getElementById('copyBtn');
 
-  let files = []; // { file, objectUrl, uploadedUrl, status }
+  const retryBtn = document.getElementById('retryBtn');
+  const addUrlsBtn = document.getElementById('addUrlsBtn');
+  const workNotice = document.getElementById('workNotice');
+  const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+  const UPLOAD_TIMEOUT_MS = 45000;
+  const IMAGE_TIMEOUT_MS = 10000;
+  let busy = false;
+  let generatedMode = null;
+  let lockedControls = [];
+  let files = []; // URLは表示確認が失敗しても保持し、再アップロードを防ぐ
   let dragSrcIdx = null; // ドラッグ中のインデックス
 
+  function escapeHtml(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function safeHttpsUrl(value) {
+    const raw = String(value).trim();
+    if (!raw || /[\s<>"'\\]/.test(raw)) throw new Error('HTTPSの画像直リンクを入力してください。');
+    let url;
+    try { url = new URL(raw); } catch { throw new Error('URLの形式を確認してください。'); }
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+        (url.port && url.port !== '443') || !host.includes('.') || host.includes(':') ||
+        /^\d+(?:\.\d+){3}$/.test(host) || /(?:^|\.)(?:localhost|local|internal|lan)$/.test(host)) {
+      throw new Error('公開されたHTTPSの画像直リンクを入力してください（認証情報・ローカルアドレスは使用できません）。');
+    }
+    return url.href;
+  }
+
+  function invalidateOutput() {
+    generatedMode = null;
+    htmlOutput.value = '';
+    copyBtn.disabled = true;
+    copyBtn.textContent = '📋 HTMLをコピーする';
+    copyBtn.classList.remove('copied');
+    resultSec.style.display = 'none';
+  }
+
+  function setBusy(value) {
+    busy = value;
+    dragSrcIdx = null;
+    if (value) {
+      lockedControls = Array.from(document.querySelectorAll('button, input, textarea, select')).map(el => [el, el.disabled]);
+      lockedControls.forEach(([el]) => { el.disabled = true; });
+    } else {
+      lockedControls.forEach(([el, disabled]) => { el.disabled = disabled; });
+      lockedControls = [];
+    }
+    dropzone.setAttribute('aria-disabled', String(value));
+    renderPreview();
+  }
+
+  function newItem(file, url = null) {
+    return { file, objectUrl: file ? URL.createObjectURL(file) : null, uploadedUrl: url,
+      status: 'wait', phase: '', error: '', verifyMs: null, width: null, height: null,
+      uploadUncertain: false, localChecked: false };
+  }
+
+  function revokeItem(item) {
+    if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+  }
+
   // ドロップゾーン
-  dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('click', e => { if (!busy && e.target !== fileInput) fileInput.click(); });
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); if (!busy) dropzone.classList.add('dragover'); });
   dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
   dropzone.addEventListener('drop', e => {
     e.preventDefault();
@@ -858,44 +941,80 @@
   fileInput.addEventListener('change', e => { addFiles(e.target.files); fileInput.value = ''; });
 
   function addFiles(fileList) {
+    if (busy) return;
+    const errors = [];
     for (const f of fileList) {
-      if (!f.type.startsWith('image/')) continue;
-      if (files.length >= 7) {
-        alert('⚠️ ヤフオクの仕様上、外部画像は最大「7枚まで」です。\n7枚を超える画像は追加されません。');
-        break; // 7枚目以降はスキップ
+      if (!/\.(?:jpe?g|png|gif|webp|bmp)$/i.test(f.name) ||
+          (f.type && !/^image\/(?:jpeg|png|gif|webp|bmp|x-ms-bmp)$/i.test(f.type))) {
+        errors.push(`${f.name}: JPEG / PNG / GIF / WebP / BMP を選んでください。`);
+        continue;
       }
-      files.push({ file: f, objectUrl: URL.createObjectURL(f), uploadedUrl: null, status: 'wait' });
+      if (!f.size || f.size > MAX_IMAGE_BYTES) {
+        errors.push(`${f.name}: 0バイト、または32 MBを超える画像は追加できません。`);
+        continue;
+      }
+      if (files.length >= 7) {
+        errors.push('このツールで追加できる画像は合計7枚までです。超過分は追加していません。');
+        break;
+      }
+      files.push(newItem(f));
     }
+    invalidateOutput();
+    workNotice.textContent = errors.join('\n');
     renderPreview();
   }
+
+  addUrlsBtn.addEventListener('click', () => {
+    if (busy) return;
+    const input = document.getElementById('urlImages');
+    const lines = input.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) { workNotice.textContent = '画像のHTTPS URLを入力してください。'; return; }
+    try {
+      const urls = lines.map(safeHttpsUrl);
+      if (files.length + urls.length > 7) throw new Error('画像は選択済みの分と合わせて7枚までです。');
+      if (new Set(urls).size !== urls.length || urls.some(url => files.some(item => item.uploadedUrl === url))) {
+        throw new Error('同じURLが含まれています。重複を取り除いてください。');
+      }
+      files.push(...urls.map(url => newItem(null, url)));
+      input.value = '';
+      invalidateOutput();
+      workNotice.textContent = 'URLを追加しました。「確認してHTML生成」で画像として読み込めるか確認します。';
+      renderPreview();
+    } catch (err) { workNotice.textContent = err.message; }
+  });
 
   function renderPreview() {
     previewGrid.innerHTML = '';
     files.forEach((item, idx) => {
       const div = document.createElement('div');
       div.className = 'preview-item ' + (item.status === 'ok' ? 'ok' : item.status === 'err' ? 'err' : '');
-      div.draggable = true;
+      div.draggable = !busy;
 
       const img = document.createElement('img');
-      img.src = item.objectUrl;
-      img.alt = item.file.name;
+      if (item.objectUrl || item.status === 'ok') img.src = item.objectUrl || item.uploadedUrl;
+      img.alt = item.file ? item.file.name : '保存済み画像（確認前）';
+      img.referrerPolicy = 'no-referrer';
 
       const badge = document.createElement('div');
       badge.className = 'status-badge badge-' + item.status.replace('loading','load');
-      badge.textContent = { wait:'待機中', loading:'送信中…', ok:'✓ 完了', err:'✗ 失敗' }[item.status];
+      badge.textContent = { wait:'待機中', loading:item.phase || '確認中…', ok:'✓ 読込確認済', err:'✗ 未確認・失敗' }[item.status];
 
       const rm = document.createElement('button');
       rm.className = 'remove-btn';
       rm.textContent = '✕';
       rm.title = '削除';
+      rm.disabled = busy;
       rm.addEventListener('click', () => {
-        URL.revokeObjectURL(item.objectUrl);
+        if (busy) return;
+        revokeItem(item);
         files.splice(idx, 1);
+        invalidateOutput();
         renderPreview();
       });
 
       // ―― ドラッグ&ドロップ 並び替え ――
       div.addEventListener('dragstart', (e) => {
+        if (busy) { e.preventDefault(); return; }
         dragSrcIdx = idx;
         e.dataTransfer.effectAllowed = 'move';
         setTimeout(() => div.classList.add('dragging'), 0);
@@ -906,6 +1025,7 @@
       });
       div.addEventListener('dragover', (e) => {
         e.preventDefault();
+        if (busy) return;
         e.dataTransfer.dropEffect = 'move';
         if (dragSrcIdx !== idx) {
           document.querySelectorAll('.preview-item').forEach(el => el.classList.remove('drag-over'));
@@ -916,10 +1036,11 @@
       div.addEventListener('drop', (e) => {
         e.preventDefault();
         div.classList.remove('drag-over');
-        if (dragSrcIdx === null || dragSrcIdx === idx) return;
+        if (busy || dragSrcIdx === null || dragSrcIdx === idx) return;
         const [moved] = files.splice(dragSrcIdx, 1);
         files.splice(idx, 0, moved);
         dragSrcIdx = null;
+        invalidateOutput();
         renderPreview();
       });
 
@@ -932,111 +1053,232 @@
       div.appendChild(badge);
       div.appendChild(orderBadge);
       div.appendChild(rm);
+      const detail = document.createElement('div');
+      detail.className = 'image-detail';
+      const label = item.file ? `${item.file.name} · ${(item.file.size / 1024).toFixed(0)} KB` : new URL(item.uploadedUrl).hostname;
+      const dimensions = item.width ? ` · ${item.width}×${item.height}` : '';
+      const timing = item.verifyMs !== null ? ` · 確認 ${(item.verifyMs / 1000).toFixed(1)}秒` : '';
+      detail.textContent = label + dimensions + timing + (item.error ? '\n' + item.error : '');
+      div.appendChild(detail);
       previewGrid.appendChild(div);
     });
 
     imgCount.textContent = files.length;
     previewSec.style.display = files.length > 0 ? 'block' : 'none';
+    const ok = files.filter(item => item.status === 'ok').length;
+    const failed = files.filter(item => item.status === 'err').length;
+    document.getElementById('imageSummary').textContent = `読込確認済 ${ok} / ${files.length}枚 · 未確認・失敗 ${failed}枚 · 待機 ${files.filter(item => item.status === 'wait').length}枚`;
+    retryBtn.disabled = busy || !failed;
+    document.getElementById('descBannerBtn').disabled = busy || files.length > 0;
+    uploadBtn.disabled = busy || !files.length;
+    uploadBtn.textContent = files.some(item => item.file && !item.uploadedUrl) ? '⬆️ アップロード・確認してHTML生成' : '🔎 確認してHTML生成';
   }
 
   clearBtn.addEventListener('click', () => {
-    files.forEach(f => URL.revokeObjectURL(f.objectUrl));
+    if (busy) return;
+    files.forEach(revokeItem);
     files = [];
+    invalidateOutput();
     renderPreview();
-    resultSec.style.display = 'none';
     progressSec.style.display = 'none';
+    workNotice.textContent = '';
   });
 
-  // アップロード処理（レート制限対策でディレイあり）
-  uploadBtn.addEventListener('click', async () => {
-    if (files.length === 0) return;
-    uploadBtn.disabled = true;
+  // 送信の自動再試行は行わない。表示確認だけを最大2回試す。
+  uploadBtn.addEventListener('click', () => runUploads());
+  retryBtn.addEventListener('click', () => runUploads({ failedOnly: true }));
+
+  async function runUploads({ failedOnly = false } = {}) {
+    if (busy || !files.length) return;
+    const targets = files.filter(item => item.status !== 'ok' && (!failedOnly || item.status === 'err'));
+    if (targets.some(item => item.uploadUncertain && !item.uploadedUrl) &&
+        !confirm('前回の送信結果を取得できなかった画像があります。保存先には既に届いている可能性があり、再送信すると重複保存される場合があります。再送信しますか？')) return;
+    invalidateOutput();
+    workNotice.textContent = '';
+    setBusy(true);
     progressSec.style.display = 'block';
-    resultSec.style.display = 'none';
     progressBar.style.width = '0%';
-
-    let done = 0;
-    for (let i = 0; i < files.length; i++) {
-      const item = files[i];
-      item.status = 'loading';
-      renderPreview();
-      progressBar.style.width = (i / files.length * 100) + '%';
-      progressLbl.textContent = `アップロード中… ${i + 1} / ${files.length} 枚目`;
-
-      // レート制限対策：2枚目以降は1秒待機
-      if (i > 0) await new Promise(r => setTimeout(r, 1000));
-
-      try {
-        item.uploadedUrl = await uploadToImgbb(item.file);
-        item.status = 'ok';
-        done++;
-      } catch(e) {
-        item.status = 'err';
-        console.error('Upload failed:', item.file.name, e);
-      }
-      renderPreview();
-    }
-
-    progressBar.style.width = '100%';
-    progressLbl.textContent = `完了！ ${done} / ${files.length} 枚 成功 🎉`;
-
-    generateHTML();
-    uploadBtn.disabled = false;
-  });
-
-  // 説明文のみHTML生成（画像なし）
-  document.getElementById('descOnlyBtn').addEventListener('click', () => {
-    generateHTML();
-  });
-
-  async function uploadToImgbb(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = async () => {
+    let sent = 0;
+    let stoppedReason = '';
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const item = targets[i];
+        item.status = 'loading';
+        item.error = '';
+        item.verifyMs = null;
+        item.phase = '画像確認中…';
+        progressLbl.textContent = `確認中 ${i + 1} / ${targets.length}枚（確認済みの画像は再送信しません）`;
+        renderPreview();
         try {
-          const base64 = reader.result.split(',')[1];
-          const form = new FormData();
-          const activeKeyStr = localStorage.getItem('imgbb_api_slot') === '2' ? 'imgbb_api_key_2' : 'imgbb_api_key';
-          const key = localStorage.getItem(activeKeyStr) || '';
-          if (!key) { reject(new Error('APIキーが未設定です。ページ上の設定欄からAPIキーを保存してください')); return; }
-          form.append('key', key);
-          form.append('image', base64);
-
-          const res = await fetch('https://api.imgbb.com/1/upload', {
-            method: 'POST',
-            body: form
-          });
-          const data = await res.json();
-          if (data.success) {
-            resolve(data.data.url);
-          } else {
-            reject(new Error(JSON.stringify(data.error)));
+          if (!item.uploadedUrl) {
+            if (!item.localChecked) {
+              const local = await verifyImage(item.objectUrl);
+              item.width = local.width;
+              item.height = local.height;
+              item.localChecked = true;
+            }
+            if (sent > 0) await new Promise(resolve => setTimeout(resolve, 1000));
+            item.phase = '送信中…';
+            renderPreview();
+            sent++;
+            item.uploadedUrl = await uploadToImgbb(item.file);
+            item.uploadUncertain = false;
           }
-        } catch(e) {
-          reject(e);
+          item.phase = '公開URL確認中…';
+          renderPreview();
+          const started = performance.now();
+          let loaded = null;
+          try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try { loaded = await verifyImage(item.uploadedUrl); break; }
+              catch (err) {
+                if (attempt === 1) throw err;
+                item.phase = '読込を再確認中…';
+                renderPreview();
+                await new Promise(resolve => setTimeout(resolve, 750));
+              }
+            }
+          } finally { item.verifyMs = performance.now() - started; }
+          item.width = loaded.width;
+          item.height = loaded.height;
+          item.status = 'ok';
+        } catch (err) {
+          item.status = 'err';
+          item.uploadUncertain = Boolean(err.uploadUncertain);
+          item.error = item.uploadedUrl
+            ? '公開URLの読み込みを確認できませんでした。再試行は同じURLを確認します（再アップロードなし）。'
+            : err.message;
+          if (err.stopBatch) stoppedReason = err.message;
         }
+        item.phase = '';
+        progressBar.style.width = ((i + 1) / Math.max(targets.length, 1) * 100) + '%';
+        renderPreview();
+        if (stoppedReason) break;
+      }
+    } finally {
+      setBusy(false);
+      const ok = files.filter(item => item.status === 'ok').length;
+      progressBar.style.width = '100%';
+      progressLbl.textContent = `読込確認済 ${ok} / ${files.length}枚`;
+      if (ok === files.length) {
+        workNotice.textContent = 'この端末で選択画像の読み込みを確認しました。保存先や回線の状態によって、後から遅延・表示失敗が起きる場合があります。';
+        generateHTML();
+      } else {
+        workNotice.textContent = (stoppedReason ? `${stoppedReason}\n残りの送信を停止しました。\n` : '') + `未確認の画像が${files.length - ok}枚あるため、画像入りHTMLは生成していません。再試行するか、対象の画像を✕で外してください。説明文だけを使う場合は「画像なしでHTMLを生成」を選べます。`;
+      }
+    }
+  }
+
+  document.getElementById('descOnlyBtn').addEventListener('click', () => {
+    if (!busy) generateHTML({ descriptionOnly: true });
+  });
+
+  document.getElementById('descBannerBtn').addEventListener('click', () => {
+    if (busy) return;
+    if (files.length) {
+      workNotice.textContent = '商品写真が選択されています。写真を省略せず、画像一覧のボタンから確認して生成してください。';
+      return;
+    }
+    generateHTML();
+  });
+
+  function verifyImage(url, timeoutMs = IMAGE_TIMEOUT_MS) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        if (error) { img.src = ''; reject(error); }
+        else resolve({ width: img.naturalWidth, height: img.naturalHeight });
       };
-      reader.onerror = () => reject(new Error('ファイル読み込み失敗'));
-      reader.readAsDataURL(file);
+      const timer = setTimeout(() => finish(new Error('画像の読み込みが10秒以内に完了しませんでした。')), timeoutMs);
+      img.onerror = () => finish(new Error('画像として読み込めませんでした。画像形式やURLを確認してください。'));
+      img.onload = async () => {
+        try {
+          if (typeof img.decode === 'function') await img.decode();
+          if (!img.naturalWidth || !img.naturalHeight) throw new Error('画像の大きさを取得できませんでした。');
+          finish();
+        } catch { finish(new Error('画像を表示できませんでした。JPEG / PNG等に保存し直してから選んでください。')); }
+      };
+      img.src = url;
     });
   }
 
-  function generateHTML() {
-    const width    = document.getElementById('imgWidth').value;
+  async function uploadToImgbb(file) {
+    if (!file || !file.size || file.size > MAX_IMAGE_BYTES) throw new Error('画像は1枚32 MBまでです。');
+    const activeKeyStr = localStorage.getItem('imgbb_api_slot') === '2' ? 'imgbb_api_key_2' : 'imgbb_api_key';
+    const key = localStorage.getItem(activeKeyStr) || '';
+    if (!key) throw new Error('APIキーが未設定です。設定欄から保存してください。');
+    const form = new FormData();
+    form.append('key', key);
+    form.append('image', file);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+    try {
+      const res = await fetch('https://api.imgbb.com/1/upload', { method: 'POST', body: form, signal: controller.signal });
+      if (!res.ok) {
+        const error = new Error(`画像保存先がHTTP ${res.status}を返しました。時間を置いてから確認してください。`);
+        error.knownResponse = true;
+        error.stopBatch = res.status === 401 || res.status === 403 || res.status === 429;
+        throw error;
+      }
+      const data = await res.json();
+      if (!data.success || !data.data || !data.data.url) {
+        const error = new Error('画像保存先がアップロードを受け付けませんでした。APIキーや利用状況を確認してください。');
+        error.knownResponse = true;
+        error.stopBatch = true;
+        throw error;
+      }
+      return safeHttpsUrl(data.data.url);
+    } catch (err) {
+      if (err.knownResponse) throw err;
+      const error = new Error(controller.signal.aborted
+        ? '送信が45秒で時間切れになりました。保存済みかは不明です。自動再送信はしていません。'
+        : '送信結果を取得できませんでした。保存済みかは不明です。自動再送信はしていません。');
+      error.uploadUncertain = true;
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+
+  function safeLinkUrl(value) {
+    if (!value) return '';
+    let url;
+    try { url = new URL(value); } catch { throw new Error('ショップリンクのURLを確認してください。'); }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('ショップリンクにはHTTPまたはHTTPSのURLを使ってください。');
+    return url.href;
+  }
+
+  function generateHTML({ descriptionOnly = false } = {}) {
+    if (busy) return false;
+    invalidateOutput();
+    if (!descriptionOnly && files.some(item => item.status !== 'ok')) {
+      workNotice.textContent = '未確認・失敗・待機中の画像があるため、HTMLを生成できません。全画像を確認するか、対象の画像を外してください。';
+      return false;
+    }
+    try { return buildHTML({ descriptionOnly }); }
+    catch (err) { invalidateOutput(); workNotice.textContent = err.message; return false; }
+  }
+
+  function buildHTML({ descriptionOnly }) {
+    const requestedWidth = document.getElementById('imgWidth').value;
+    const width = ['400', '500', '600', '800', '100%'].includes(requestedWidth) ? requestedWidth : '600';
     const margin   = document.getElementById('imgMargin').value;
     const center   = document.getElementById('centerAlign').checked;
     const position = document.getElementById('imgPosition').value; // 'top' or 'bottom'
-    const descRaw  = document.getElementById('descText').value.trim();
+    const descRaw  = document.getElementById('descText').value;
 
-    const urls = files.filter(f => f.status === 'ok').map(f => f.uploadedUrl);
+    const urls = descriptionOnly ? [] : files.map(f => safeHttpsUrl(f.uploadedUrl));
     // バナーやリンク設定があれば画像・説明文なしでもOK
     const hasLinkSettings = localStorage.getItem('yahuoku_link_text') && localStorage.getItem('yahuoku_link_url');
-    const hasBanner = localStorage.getItem('yahuoku_banner_on') !== 'false';
-    const hasProxy  = localStorage.getItem('yahuoku_jauce_on') !== 'false' || localStorage.getItem('yahuoku_zen_on') !== 'false';
+    const hasBanner = !descriptionOnly && localStorage.getItem('yahuoku_banner_on') !== 'false';
+    const hasProxy  = !descriptionOnly && (localStorage.getItem('yahuoku_jauce_on') !== 'false' || localStorage.getItem('yahuoku_zen_on') !== 'false');
     if (urls.length === 0 && !descRaw && !hasLinkSettings && !hasBanner && !hasProxy) {
-      htmlOutput.value = '⚠️ 画像・説明文・バナー設定がありません。';
-      resultSec.style.display = 'block';
-      return;
+      throw new Error('説明文や表示するリンク・画像がありません。');
     }
 
     // 説明文 → HTML変換
@@ -1056,8 +1298,8 @@
       // style属性（marginやdisplay等）には一切依存せず、許可された基本タグと属性のみで構成する
       const imgTags = urls.map(url =>
         center 
-          ? `<div align="center"><img src="${url}" width="${width}"></div>`
-          : `<div><img src="${url}" width="${width}"></div>`
+          ? `<div align="center"><img src="${escapeHtml(url)}" width="${width}"></div>`
+          : `<div><img src="${escapeHtml(url)}" width="${width}"></div>`
       );
       // 標準はdivによる自然な隙間（数px）、1行あける場合はbrを追加
       const space = margin === 'br' ? '\n<br>\n' : '\n';
@@ -1066,36 +1308,36 @@
 
     // ショップリンク：localStorageから読み込み
     const linkText  = localStorage.getItem('yahuoku_link_text') || '';
-    const linkUrl   = localStorage.getItem('yahuoku_link_url')  || '';
+    const linkUrl   = safeLinkUrl(localStorage.getItem('yahuoku_link_url') || '');
     const linkPos   = localStorage.getItem('yahuoku_link_position') || 'both';
     let shopLinkHtml = '';
     if (linkText && linkUrl && linkPos !== 'none') {
-      shopLinkHtml = `<a href="${linkUrl}" style="color:blue; font-weight:bold; text-decoration:none;">${linkText}</a>`;
+      shopLinkHtml = `<a href="${escapeHtml(linkUrl)}" style="color:blue; font-weight:bold; text-decoration:none;">${escapeHtml(linkText)}</a>`;
     }
     const shopTop    = (shopLinkHtml && (linkPos === 'top'  || linkPos === 'both')) ? shopLinkHtml + '<br><br>' : '';
     const shopBottom = (shopLinkHtml && (linkPos === 'bottom' || linkPos === 'both')) ? '<br><br>\n' + shopLinkHtml : '';
 
     // ショップリンクURLからセラーIDを自動抽出（全バナーで共通使用）
     const sellerMatch = linkUrl.match(/\/seller\/([^/?&\s]+)/);
-    const sellerId = sellerMatch ? sellerMatch[1] : '5jqcTVk8XRdyev4ma8r3m66xeC3yE';
+    const sellerId = sellerMatch ? encodeURIComponent(sellerMatch[1]) : '5jqcTVk8XRdyev4ma8r3m66xeC3yE';
 
     // バナー：localStorageから読み込み（クリック先はショップリンクURLを自動使用）
-    const bannerOn     = localStorage.getItem('yahuoku_banner_on') !== 'false';
+    const bannerOn     = !descriptionOnly && localStorage.getItem('yahuoku_banner_on') !== 'false';
     const bannerPos    = localStorage.getItem('yahuoku_banner_position') || 'bottom';
-    const bannerImgUrl = localStorage.getItem('yahuoku_banner_img_url')  || 'https://s.yimg.jp/images/auct/front/banner.gif';
+    const bannerImgUrl = bannerOn ? safeHttpsUrl(localStorage.getItem('yahuoku_banner_img_url') || 'https://s.yimg.jp/images/auct/front/banner.gif') : '';
     const bannerLinkUrl = linkUrl || `https://auctions.yahoo.co.jp/seller/${sellerId}`;
     let bannerTag = '';
     if (bannerOn && bannerPos !== 'none') {
-      bannerTag = `<a href="${bannerLinkUrl}" target="_blank"><img src="${bannerImgUrl}" alt="\u30de\u30a4\u30fb\u30aa\u30fc\u30af\u30b7\u30e7\u30f3\u3092\u3054\u3089\u3093\u304f\u3060\u3055\u3044" style="max-width:100%;"></a>`;
+      bannerTag = `<a href="${escapeHtml(bannerLinkUrl)}" target="_blank"><img src="${escapeHtml(bannerImgUrl)}" alt="\u30de\u30a4\u30fb\u30aa\u30fc\u30af\u30b7\u30e7\u30f3\u3092\u3054\u3089\u3093\u304f\u3060\u3055\u3044" style="max-width:100%;"></a>`;
     }
     const bannerTop    = (bannerTag && (bannerPos === 'top'  || bannerPos === 'both')) ? bannerTag + '<br><br>' : '';
     const bannerBottom = (bannerTag && (bannerPos === 'bottom' || bannerPos === 'both')) ? '<br><br>\n' + bannerTag : '';
 
     // Jauce & Zenmarketバナー：ショップリンクのセラーIDを自動使用
-    const jauceOn = localStorage.getItem('yahuoku_jauce_on') !== 'false';
-    const zenOn   = localStorage.getItem('yahuoku_zen_on')   !== 'false';
-    const jauceSellerUrl = `https://www.Jauce.com/user/${sellerId}`;
-    const zenSellerUrl = `https://zenmarket.jp/en/search.aspx?browse=28&store-28-StoreYahooAuctionSeller=${sellerId}`;
+    const jauceOn = !descriptionOnly && localStorage.getItem('yahuoku_jauce_on') !== 'false';
+    const zenOn   = !descriptionOnly && localStorage.getItem('yahuoku_zen_on') !== 'false';
+    const jauceSellerUrl = escapeHtml(`https://www.Jauce.com/user/${sellerId}`);
+    const zenSellerUrl = escapeHtml(`https://zenmarket.jp/en/search.aspx?browse=28&store-28-StoreYahooAuctionSeller=${sellerId}`);
 
     let proxyBannerHtml = '';
     // 海外バナーの共通ヘッダー（テキスト罫線＋案内テキスト）
@@ -1132,9 +1374,16 @@
 
     const finalBottom = bottom;
     htmlOutput.value = (top ? top + '\n' : '') + middle + (finalBottom ? '\n' + finalBottom : '');
-
+    if (!htmlOutput.value) throw new Error('表示する説明文やリンク・画像がありません。');
+    generatedMode = descriptionOnly ? 'description' : 'images';
+    copyBtn.disabled = false;
+    document.getElementById('resultTitle').textContent = descriptionOnly
+      ? '画像なしのHTMLを生成しました（バナー画像も含みません）'
+      : urls.length ? `HTMLを生成しました（選択画像 ${urls.length}枚の読込確認済み）`
+      : '商品写真なしのHTMLを生成しました（バナーは保存済み設定を使用）';
     resultSec.style.display = 'block';
     resultSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
   }
 
   // APIキー：localStorage読み込み（※下部で定義）
@@ -1347,8 +1596,12 @@
     const on  = localStorage.getItem('yahuoku_banner_on') !== 'false';
     document.getElementById('bannerToggle').checked = on;
     setActivePos('bannerPosSelector', pos);
-    const imgUrl = localStorage.getItem(BANNER_IMG_URL_KEY) || DEFAULT_BANNER_IMG;
-    document.getElementById('bannerPreviewImg').src = imgUrl;
+    try {
+      const imgUrl = safeHttpsUrl(localStorage.getItem(BANNER_IMG_URL_KEY) || DEFAULT_BANNER_IMG);
+      document.getElementById('bannerPreviewImg').src = imgUrl;
+    } catch {
+      document.getElementById('bannerPreviewImg').src = DEFAULT_BANNER_IMG;
+    }
   }
   loadBannerSettings();
 
@@ -1356,54 +1609,74 @@
 
   // バナー固定化：ファイル選択 → imgbbアップロード → URL保存
 
+  let pendingBannerUrl = null;
   document.getElementById('bannerFixBtn').addEventListener('click', () => {
+    if (busy) return;
+    if (pendingBannerUrl) { fixBanner(); return; }
     document.getElementById('bannerFileInput').click();
   });
 
-  document.getElementById('bannerFileInput').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const statusEl = document.getElementById('bannerFixStatus');
-    const activeKeyStr = localStorage.getItem('imgbb_api_slot') === '2' ? 'imgbb_api_key_2' : 'imgbb_api_key';
-    const apiKey = localStorage.getItem(activeKeyStr);
-    if (!apiKey) {
-      statusEl.textContent = '⚠️ 先にAPIキーを設定してください';
-      return;
-    }
-    statusEl.textContent = '⚙️ アップロード中...';
-    try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64 = reader.result.split(',')[1];
-        const form = new FormData();
-        form.append('image', base64);
-        form.append('name', 'yahoo_auction_banner');
-        const res = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
-          method: 'POST', body: form
-        });
-        const data = await res.json();
-        if (data.success) {
-          const fixedUrl = data.data.url;
-          localStorage.setItem(BANNER_IMG_URL_KEY, fixedUrl);
-          document.getElementById('bannerPreviewImg').src = fixedUrl;
-          statusEl.style.color = 'var(--green)';
-          statusEl.textContent = '✓ 固定化完了！永続URLを保存しました';
-        } else {
-          statusEl.style.color = 'var(--red)';
-          statusEl.textContent = '✖ 失敗：' + JSON.stringify(data.error);
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch(err) {
-      statusEl.style.color = 'var(--red)';
-      statusEl.textContent = '✖ エラー: ' + err.message;
-    }
-    e.target.value = '';
+  document.getElementById('bannerChooseOtherBtn').addEventListener('click', () => {
+    if (!busy) document.getElementById('bannerFileInput').click();
   });
+
+  document.getElementById('bannerFileInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!busy && file) {
+      // 新しい画像が実際に選ばれた時だけ確認待ちを切り替える。
+      // キャンセル時と失敗時も、従来の保存済みバナー設定はそのまま残す。
+      pendingBannerUrl = null;
+      await fixBanner(file);
+    }
+  });
+
+  async function fixBanner(file = null) {
+    if (busy) return;
+    const statusEl = document.getElementById('bannerFixStatus');
+    let objectUrl = null;
+    invalidateOutput();
+    setBusy(true);
+    try {
+      if (!pendingBannerUrl) {
+        if (!file || !/\.(?:jpe?g|png|gif|webp|bmp)$/i.test(file.name) || !file.size || file.size > MAX_IMAGE_BYTES) {
+          throw new Error('32 MB以下のJPEG / PNG / GIF / WebP / BMPを選んでください。');
+        }
+        objectUrl = URL.createObjectURL(file);
+        statusEl.textContent = '画像確認中…';
+        await verifyImage(objectUrl);
+        statusEl.textContent = '送信中…';
+        pendingBannerUrl = await uploadToImgbb(file);
+      }
+      statusEl.textContent = '公開URLを確認中…';
+      const start = performance.now();
+      await verifyImage(pendingBannerUrl);
+      localStorage.setItem(BANNER_IMG_URL_KEY, pendingBannerUrl);
+      document.getElementById('bannerPreviewImg').src = pendingBannerUrl;
+      pendingBannerUrl = null;
+      statusEl.style.color = 'var(--green)';
+      statusEl.textContent = `読込確認済（${((performance.now() - start) / 1000).toFixed(1)}秒）。URLを保存しました。`;
+    } catch (err) {
+      statusEl.style.color = 'var(--red)';
+      statusEl.textContent = pendingBannerUrl
+        ? '公開URLを確認できませんでした。同じボタンで再確認できます（再アップロードなし）。'
+        : err.message;
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setBusy(false);
+      document.getElementById('bannerFixBtn').textContent = pendingBannerUrl ? '🔎 保存済みバナーURLを再確認' : '📌 画像を選んで固定化';
+      document.getElementById('bannerChooseOtherBtn').hidden = !pendingBannerUrl;
+    }
+  }
 
   // コピー
   copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(htmlOutput.value).then(() => {
+    if (busy || !generatedMode || !htmlOutput.value ||
+        (generatedMode === 'images' && files.some(item => item.status !== 'ok'))) return;
+    const value = htmlOutput.value;
+    const copy = navigator.clipboard && navigator.clipboard.writeText
+      ? navigator.clipboard.writeText(value) : Promise.reject(new Error('clipboard unavailable'));
+    copy.then(() => {
       copyBtn.textContent = '✅ コピーしました！ ヤフオクに貼り付けてください';
       copyBtn.classList.add('copied');
       setTimeout(() => {
@@ -1412,12 +1685,23 @@
       }, 3000);
     }).catch(() => {
       // clipboard API が使えない場合のフォールバック
+      if (busy || !generatedMode || htmlOutput.value !== value) return;
       htmlOutput.select();
-      document.execCommand('copy');
-      copyBtn.textContent = '✅ コピーしました！';
+      const copied = document.execCommand('copy');
+      copyBtn.textContent = copied ? '✅ コピーしました！' : 'コピーできませんでした。HTMLを選択して手動でコピーしてください。';
       setTimeout(() => { copyBtn.textContent = '📋 HTMLをコピーする'; }, 3000);
     });
   });
+
+  // 入力変更後に以前のHTMLを誤ってコピーしない。
+  ['descText', 'imgWidth', 'imgMargin', 'centerAlign', 'imgPosition'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => { if (!busy) invalidateOutput(); });
+    document.getElementById(id).addEventListener('change', () => { if (!busy) invalidateOutput(); });
+  });
+  ['templateSave', 'layoutSave'].forEach(id => document.getElementById(id).addEventListener('click', () => { if (!busy) invalidateOutput(); }));
+  renderPreview();
 </script>
 </body>
 </html>
+
+
