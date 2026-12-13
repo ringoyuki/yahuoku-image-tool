@@ -955,21 +955,30 @@
     resultSec.style.display = 'none';
     progressBar.style.width = '0%';
 
-    let done = 0;
-    for (let i = 0; i < files.length; i++) {
-      const item = files[i];
+    // 保存は従来どおり順番に行い、配信用の読み込みは次の送信と並行する。
+    const batch = files.slice();
+    const checks = [];
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      if (!files.includes(item)) continue;
       item.status = 'loading';
+      item.uploadedUrl = null;
       renderPreview();
-      progressBar.style.width = (i / files.length * 100) + '%';
-      progressLbl.textContent = `アップロード中… ${i + 1} / ${files.length} 枚目`;
+      progressBar.style.width = (i / batch.length * 100) + '%';
+      progressLbl.textContent = `アップロード中… ${i + 1} / ${batch.length} 枚目`;
 
       // レート制限対策：2枚目以降は1秒待機
-      if (i > 0) await new Promise(r => setTimeout(r, 1000));
+      if (i > 0 && !item.savedPhoto) await new Promise(r => setTimeout(r, 1000));
+      if (!files.includes(item)) continue;
 
       try {
-        item.uploadedUrl = await uploadToImgbb(item.file);
-        item.status = 'ok';
-        done++;
+        // 確認に失敗しても、同じ選択のまま再試行した際は保存済みの写真を使う。
+        if (!item.savedPhoto) item.savedPhoto = await uploadToImgbb(item.file);
+        checks.push(productDeliveryUrl(item.savedPhoto).then(url => {
+          item.uploadedUrl = url;
+          item.status = url ? 'ok' : 'err';
+          renderPreview();
+        }));
       } catch(e) {
         item.status = 'err';
         console.error('Upload failed:', item.file.name, e);
@@ -977,11 +986,20 @@
       renderPreview();
     }
 
+    await Promise.all(checks);
+    const done = files.filter(item => item.status === 'ok' && item.uploadedUrl).length;
+    uploadBtn.disabled = false;
+    if (!files.length) return;
+    if (done !== files.length) {
+      progressLbl.textContent = `写真を確認できません（${done} / ${files.length} 枚成功）。同じボタンでもう一度お試しください。`;
+      resultSec.style.display = 'none';
+      return;
+    }
     progressBar.style.width = '100%';
     progressLbl.textContent = `完了！ ${done} / ${files.length} 枚 成功 🎉`;
 
     generateHTML();
-    uploadBtn.disabled = false;
+    for (const item of files) delete item.savedPhoto;
   });
 
   // 説明文のみHTML生成（画像なし）
@@ -1057,8 +1075,9 @@
             body: form
           });
           const data = await res.json();
-          if (data.success) {
-            resolve(data.data.url);
+          if (data.success && data.data?.url) {
+            const { url, width, height } = data.data;
+            resolve({ url, width: Number(width), height: Number(height) });
           } else {
             reject(new Error(JSON.stringify(data.error)));
           }
@@ -1069,6 +1088,45 @@
       reader.onerror = () => reject(new Error('ファイル読み込み失敗'));
       reader.readAsDataURL(file);
     });
+  }
+
+  // 追加写真の公開URLだけでキャッシュを準備。バナー・説明文・APIキーは渡さない。
+  async function productDeliveryUrl(photo) {
+    let original;
+    try { original = new URL(photo.url); } catch { return null; }
+    if (original.origin !== 'https://i.ibb.co' || original.username || original.password ||
+        original.search || original.hash || !/^\/[\w-]+\/[^/]+$/.test(original.pathname)) return null;
+
+    function loads(url, timeout) {
+      return new Promise(resolve => {
+        const img = new Image();
+        const finish = success => {
+          clearTimeout(timer);
+          img.onload = img.onerror = null;
+          if (!success) img.src = '';
+          resolve(success);
+        };
+        const timer = setTimeout(() => finish(false), timeout);
+        img.referrerPolicy = 'no-referrer';
+        img.onload = () => {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          // ImgBBが障害時に返す180px四方のエラー画像を写真として採用しない。
+          const matches = photo.width && photo.height
+            ? (w === photo.width && h === photo.height) || (w === photo.height && h === photo.width)
+            : w > 0 && h > 0 && !(w === 180 && h === 180);
+          finish(matches);
+        };
+        img.onerror = () => finish(false);
+        img.src = url;
+      });
+    }
+
+    // 変換後を含むJPEGを対象にする。アニメーション・透過を含む他形式はそのまま。
+    if (/\.jpe?g$/i.test(original.pathname)) {
+      const cached = 'https://wsrv.nl/?url=' + encodeURIComponent(original.href);
+      if (await loads(cached, 8000)) return cached;
+    }
+    return await loads(original.href, 2800) ? original.href : null;
   }
 
   function generateHTML() {
