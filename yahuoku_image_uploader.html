@@ -957,6 +957,9 @@
 
     // 保存は従来どおり順番に行い、配信用の読み込みは次の送信と並行する。
     const batch = files.slice();
+    const selectedSlot = photoSlot();
+    const photoSession = localStorage.getItem(selectedSlot);
+    const route = selectedSlot + (photoSession === null ? ":standard" : ":paired");
     const checks = [];
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i];
@@ -973,7 +976,10 @@
 
       try {
         // 確認に失敗しても、同じ選択のまま再試行した際は保存済みの写真を使う。
-        if (!item.savedPhoto) item.savedPhoto = await uploadToImgbb(item.file);
+        if (!item.savedPhoto || item.photoRoute !== route) {
+          item.savedPhoto = await uploadProduct(item.file, photoSession);
+          item.photoRoute = route;
+        }
         checks.push(productDeliveryUrl(item.savedPhoto).then(url => {
           item.uploadedUrl = url;
           item.status = url ? 'ok' : 'err';
@@ -990,7 +996,7 @@
     const done = files.filter(item => item.status === 'ok' && item.uploadedUrl).length;
     uploadBtn.disabled = false;
     if (!files.length) return;
-    if (done !== files.length) {
+    if (done !== files.length || selectedSlot !== photoSlot() || localStorage.getItem(selectedSlot) !== photoSession) {
       progressLbl.textContent = `写真を確認できません（${done} / ${files.length} 枚成功）。同じボタンでもう一度お試しください。`;
       resultSec.style.display = 'none';
       return;
@@ -999,7 +1005,7 @@
     progressLbl.textContent = `完了！ ${done} / ${files.length} 枚 成功 🎉`;
 
     generateHTML();
-    for (const item of files) delete item.savedPhoto;
+    for (const item of files) { delete item.savedPhoto; delete item.photoRoute; }
   });
 
   // 説明文のみHTML生成（画像なし）
@@ -1056,8 +1062,60 @@
     }
   }
 
-  async function uploadToImgbb(file) {
+  // 登録済みの端末・キー枠だけを切り替える。共有HTMLに送信用の秘密値は含めない。
+  const photoOrigin = 'https://ringo-yuki-photos.pages.dev';
+  const photoSlot = () => 'auction-photo-v1:' + photoOrigin + ':' + getActiveStorageKey();
+  const hexPhoto = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  async function photoDigest(bytes) {
+    return hexPhoto(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  }
+
+  // 管理者用初期登録のみ。通常のURLでは表示・保存・送信しない。
+  if (typeof location !== 'undefined' && location.origin === 'https://ringoyuki.github.io' &&
+      location.hash === '#photo-pair') {
+    history.replaceState(null, '', location.pathname + location.search);
+    window.addEventListener('load', async () => {
+      const slot = photoSlot();
+      const pending = slot + ':pending';
+      const token = localStorage.getItem(pending) || localStorage.getItem(slot) ||
+        hexPhoto(crypto.getRandomValues(new Uint8Array(32)));
+      const id = await photoDigest(new TextEncoder().encode(token));
+      localStorage.setItem(pending, token);
+      try {
+        const res = await fetch(photoOrigin + '/access', {
+          method: 'POST', headers: {Authorization: 'Bearer ' + token},
+          redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+          signal: AbortSignal.timeout(8000)
+        });
+        if (res.status === 204) {
+          localStorage.setItem(slot, token);
+          localStorage.removeItem(pending);
+          alert('この端末で追加写真の保存先を設定しました。');
+        } else if (res.status === 403) {
+          prompt('管理者に登録する端末IDです。登録後に初期登録用リンクをもう一度開いてください。', id);
+        } else throw Error('access');
+      } catch { alert('保存先を確認できません。現在の設定を維持します。'); }
+    }, { once: true });
+  }
+
+  async function uploadIndependent(file, token) {
+    if (!/^[0-9a-f]{64}$/.test(token)) throw Error('invalid device');
+    const mime = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'image/gif':'gif' };
+    const ext = mime[file.type];
+    if (!ext || file.size > 4 * 1024 * 1024) throw Error('unsupported photo');
+    const key = await photoDigest(await file.arrayBuffer()) + '.' + ext;
+    const res = await fetch(photoOrigin + '/upload', {
+      method: 'POST', body: file, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+      headers: {Authorization:'Bearer ' + token, 'Content-Type':file.type},
+      signal: AbortSignal.timeout(16000)
+    });
+    if (!res.ok || (await res.json()).key !== key) throw Error('storage not verified');
+    return { independent: true, url: photoOrigin + '/p/' + key };
+  }
+
+  async function uploadProduct(file, token) {
     file = await lighterProductPhoto(file);
+    if (token !== null) return uploadIndependent(file, token);
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = async () => {
@@ -1094,6 +1152,11 @@
   async function productDeliveryUrl(photo) {
     let original;
     try { original = new URL(photo.url); } catch { return null; }
+    if (photo.independent) {
+      if (original.origin !== photoOrigin || original.username || original.password || original.search ||
+          original.hash || !/^\/p\/[0-9a-f]{64}\.(?:jpg|png|webp|gif)$/.test(original.pathname)) return null;
+      return await loads(original.href, 3000) ? original.href : null;
+    }
     if (original.origin !== 'https://i.ibb.co' || original.username || original.password ||
         original.search || original.hash || !/^\/[\w-]+\/[^/]+$/.test(original.pathname)) return null;
 
